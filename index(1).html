@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MANHUNT</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#151d32;--muted:#9eabc4;--accent:#70e1b5;--red:#ff647c}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#0b1020,#17233c);color:#f4f7ff;font:16px system-ui,Arial,sans-serif;min-height:100vh}
+main{max-width:850px;margin:auto;padding:26px 15px 55px}h1{letter-spacing:.14em;margin:0;font-size:clamp(2rem,7vw,3.5rem)}h2{margin:4px 0 14px}.sub{color:var(--muted);margin:4px 0 24px}
+.card{background:#151d32;border:1px solid #293650;border-radius:18px;padding:19px;margin:14px 0;box-shadow:0 12px 35px #0003}
+label{display:block;color:var(--muted);font-size:.9rem;margin:12px 0 6px}input,button{font:inherit;border-radius:11px;padding:12px;border:1px solid #34435f;background:#0d1527;color:white;width:100%}
+button{background:var(--accent);color:#08151a;font-weight:750;border:0;cursor:pointer;margin-top:10px}button.secondary{background:#283751;color:white}button.danger{background:var(--red);color:#210811}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.hidden{display:none!important}.pill{display:inline-block;padding:5px 10px;border-radius:99px;background:#263650;color:var(--accent);font-size:.85rem}
+.player{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:11px 0;border-bottom:1px solid #293650}.player:last-child{border:0}.role{font-weight:800;border-radius:8px;padding:6px 10px}.role.hunted{background:#123d32;color:#70e1b5}.role.hunter{background:#501d2a;color:#ff8294}
+.player label{margin:0;color:white;display:flex;gap:8px;align-items:center}.player input[type=checkbox]{width:22px;height:22px;accent-color:#ff647c}
+#draw{font-size:1.15rem;text-align:center;padding:18px;color:var(--accent);font-weight:800}.muted{color:var(--muted)}#map{height:360px;border-radius:14px;background:#0d1527;z-index:1}.mapnote{font-size:.88rem;color:var(--muted);margin-top:8px}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}.actions button{margin-top:0}
+@media(max-width:540px){.row,.actions{grid-template-columns:1fr}#map{height:320px}}
+</style>
+</head>
+<body><main>
+<h1>MANHUNT</h1><p class="sub">Finde sie. Entkomme. Bleib in Bewegung.</p>
+<section class="card" id="setup">
+<h2>Neue Runde erstellen</h2>
+<label for="host">Dein Spielername</label><input id="host" placeholder="z. B. Alex" value="Spielleiter">
+<div class="row"><div><label for="hunters">Anzahl Jäger</label><input id="hunters" type="number" min="1" value="1"></div><div><label for="duration">Spieldauer (Minuten)</label><input id="duration" type="number" min="1" value="30"></div></div>
+<label for="headstart">Vorsprung der Gejagten (Minuten)</label><input id="headstart" type="number" min="0" value="2">
+<button onclick="createGame()">Runde erstellen</button>
+<p class="muted">Prototyp: Die Spielerliste ist momentan nur auf diesem Gerät sichtbar. Online-Mehrspieler folgt als nächster Schritt.</p>
+</section>
+<section class="card hidden" id="lobby">
+<div class="row"><div><span class="pill" id="status">Lobby erstellt</span></div><div style="text-align:right" class="muted">Code: <b id="code"></b></div></div>
+<h2>Spielerliste</h2>
+<label for="newPlayer">Spieler hinzufügen (zum Testen)</label><div class="row"><input id="newPlayer" placeholder="Spielername"><button class="secondary" onclick="addPlayer()">Hinzufügen</button></div>
+<div class="actions">
+<button class="secondary" onclick="chooseHunters(false)">Jäger zufällig auswählen</button>
+<button class="secondary" onclick="manualMode()">Spieler selbst wählen</button>
+</div>
+<p class="muted" id="selectHint">Wähle eine Methode zur Jägerauswahl.</p>
+<div id="players"></div>
+<div id="draw">Die Jagd wartet …</div>
+<button id="startBtn" onclick="startGame()">Spiel starten</button>
+</section>
+<section class="card hidden" id="active">
+<div class="row"><div><span class="pill" id="activeStatus">Runde läuft</span></div><div style="text-align:right" class="muted">Restzeit <b id="timer">--:--</b></div></div>
+<h2>Spielkarte</h2>
+<div id="map"></div>
+<p class="mapnote" id="locationStatus">Standortfreigabe noch nicht gestartet.</p>
+<div class="row"><div><p class="muted">Vorsprung</p><h2 id="headTimer">--:--</h2></div><div><p class="muted">Dein Status</p><h2 id="myRole">—</h2></div></div>
+<button class="danger" onclick="caught()">ICH WURDE GEFANGEN</button>
+<button class="secondary" onclick="stopGame()">SPIEL STOPPEN</button>
+</section>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+let people=[],hunters=[],gameInterval=null,watchId=null,remaining=0,headRemaining=0,map=null,myMarker=null,manual=false,gameRunning=false;
+function createGame(){const name=document.getElementById('host').value.trim()||'Spielleiter';people=[{name,role:'Gejagt'}];hunters=[];manual=false;document.getElementById('setup').classList.add('hidden');document.getElementById('lobby').classList.remove('hidden');document.getElementById('code').textContent=Math.random().toString(36).slice(2,7).toUpperCase();render();document.getElementById('draw').textContent='Die Jagd wartet …';}
+function addPlayer(){let n=document.getElementById('newPlayer').value.trim();if(!n)return;people.push({name:n,role:'Gejagt'});document.getElementById('newPlayer').value='';render();}
+function render(){document.getElementById('players').innerHTML=people.map((p,i)=>`<div class="player"><span>${escapeHtml(p.name)}</span>${manual?`<label><input type="checkbox" ${p.role==='Jäger'?'checked':''} onchange="toggleHunter(${i},this.checked)"> Jäger</label>`:`<span class="role ${p.role==='Jäger'?'hunter':'hunted'}">${p.role}</span>`}</div>`).join('');}
+function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function manualMode(){manual=true;hunters=[];people.forEach(p=>p.role='Gejagt');document.getElementById('selectHint').textContent='Setze bei allen gewünschten Jägern ein Häkchen.';document.getElementById('draw').textContent='Wähle die Jäger in der Spielerliste aus.';render();}
+function toggleHunter(i,checked){people[i].role=checked?'Jäger':'Gejagt';hunters=people.filter(p=>p.role==='Jäger');document.getElementById('draw').textContent=hunters.length?'Jäger: '+hunters.map(p=>p.name).join(', '):'Noch keine Jäger ausgewählt.';}
+function chooseHunters(random){manual=false;let count=Math.min(Math.max(1,Number(document.getElementById('hunters').value)||1),people.length);people.forEach(p=>p.role='Gejagt');hunters=[];let pool=[...people];while(hunters.length<count){let i=random?Math.floor(Math.random()*pool.length):0;hunters.push(pool.splice(i,1)[0]);}hunters.forEach(p=>p.role='Jäger');document.getElementById('selectHint').textContent='Jägerauswahl festgelegt.';render();document.getElementById('draw').textContent='Jäger: '+hunters.map(p=>p.name).join(', ');}
+function startGame(){if(!hunters.length){if(manual){document.getElementById('draw').textContent='Bitte wähle mindestens einen Jäger aus.';return;}chooseHunters(true);}gameRunning=true;remaining=(Number(document.getElementById('duration').value)||30)*60;headRemaining=(Number(document.getElementById('headstart').value)||0)*60;document.getElementById('lobby').classList.add('hidden');document.getElementById('active').classList.remove('hidden');document.getElementById('myRole').textContent=people[0]?.role||'—';tick();gameInterval=setInterval(tick,1000);startLocation();}
+function tick(){document.getElementById('timer').textContent=fmt(remaining);document.getElementById('headTimer').textContent=fmt(headRemaining);if(remaining<=0){stopGame('Zeit abgelaufen');return;}remaining--;if(headRemaining>0)headRemaining--;}
+function fmt(s){return String(Math.floor(Math.max(0,s)/60)).padStart(2,'0')+':'+String(Math.max(0,s)%60).padStart(2,'0');}
+function startLocation(){if(!navigator.geolocation){document.getElementById('locationStatus').textContent='Dieser Browser unterstützt keine Standortfreigabe.';showMapFallback();return;}document.getElementById('locationStatus').textContent='Bitte Standortfreigabe im Browser erlauben …';watchId=navigator.geolocation.watchPosition(pos=>{let lat=pos.coords.latitude,lon=pos.coords.longitude;showMap(lat,lon);document.getElementById('locationStatus').textContent='Dein Standort wird auf dieser Karte angezeigt. Genauigkeit ca. '+Math.round(pos.coords.accuracy)+' m.';},err=>{document.getElementById('locationStatus').textContent='Standort nicht verfügbar. Bitte Standortfreigabe erlauben und die Seite über HTTPS öffnen.';showMapFallback();},{enableHighAccuracy:true,maximumAge:5000,timeout:15000});}
+function showMapFallback(){if(!map&&window.L){map=L.map('map').setView([50.2,10.1],6);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'&copy; OpenStreetMap'}).addTo(map);}}
+function showMap(lat,lon){if(!window.L){document.getElementById('locationStatus').textContent='Kartenbibliothek konnte nicht geladen werden. Internetverbindung prüfen.';return;}if(!map){map=L.map('map').setView([lat,lon],16);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);myMarker=L.marker([lat,lon]).addTo(map).bindPopup('Dein Standort').openPopup();}else{map.setView([lat,lon],16);myMarker.setLatLng([lat,lon]);}}
+function caught(){document.getElementById('activeStatus').textContent='Gefangennahme gemeldet';document.getElementById('locationStatus').textContent='Du hast gemeldet, dass du gefangen wurdest.';}
+function stopGame(label='Spiel gestoppt'){gameRunning=false;clearInterval(gameInterval);if(watchId!==null){navigator.geolocation.clearWatch(watchId);watchId=null;}document.getElementById('activeStatus').textContent=label;document.getElementById('locationStatus').textContent='Standortfreigabe für diese Runde beendet.';document.getElementById('active').classList.add('hidden');document.getElementById('setup').classList.remove('hidden');people=[];hunters=[];manual=false;}
+</script></body></html>
