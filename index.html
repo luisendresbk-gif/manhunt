@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MANHUNT – Prototyp</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#151d32;--muted:#9eabc4;--accent:#70e1b5;--danger:#ff647c}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#0b1020,#17233c);color:#f4f7ff;font:16px system-ui,Arial,sans-serif;min-height:100vh}
+main{max-width:760px;margin:auto;padding:28px 16px 60px}h1{letter-spacing:.14em;margin:0;font-size:clamp(2rem,7vw,3.5rem)}.sub{color:var(--muted);margin:4px 0 24px}
+.card{background:#151d32;border:1px solid #293650;border-radius:18px;padding:20px;margin:14px 0;box-shadow:0 12px 35px #0003}
+label{display:block;color:var(--muted);font-size:.9rem;margin:12px 0 6px}input,select,button{font:inherit;border-radius:11px;padding:12px;border:1px solid #34435f;background:#0d1527;color:white;width:100%}
+button{background:var(--accent);color:#08151a;font-weight:750;border:0;cursor:pointer;margin-top:12px}button.secondary{background:#283751;color:white}button.danger{background:var(--danger);color:#210811}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.hidden{display:none}.pill{display:inline-block;padding:5px 10px;border-radius:99px;background:#263650;color:var(--accent);font-size:.85rem}
+.player{display:flex;justify-content:space-between;align-items:center;padding:11px 0;border-bottom:1px solid #293650}.player:last-child{border:0}.muted{color:var(--muted)}#draw{font-size:1.35rem;text-align:center;padding:22px;color:var(--accent);font-weight:800}
+@media(max-width:520px){.row{grid-template-columns:1fr}}
+</style>
+</head>
+<body><main>
+<h1>MANHUNT</h1><p class="sub">Finde sie. Entkomme. Bleib in Bewegung.</p>
+<section class="card" id="setup">
+<h2>Neue Runde erstellen</h2>
+<label for="host">Dein Spielername</label><input id="host" placeholder="z. B. Alex" value="Spielleiter">
+<div class="row"><div><label for="hunters">Anzahl Jäger</label><input id="hunters" type="number" min="1" value="1"></div><div><label for="duration">Spieldauer (Minuten)</label><input id="duration" type="number" min="1" value="30"></div></div>
+<label for="headstart">Vorsprung der Gejagten (Minuten)</label><input id="headstart" type="number" min="0" value="2">
+<button onclick="createGame()">Runde erstellen</button>
+<p class="muted">Dies ist zunächst ein lokaler Funktions-Prototyp. Online-Mehrspieler und echte Standortfreigabe kommen später.</p>
+</section>
+<section class="card hidden" id="game">
+<div class="row"><div><span class="pill" id="status">Lobby erstellt</span></div><div style="text-align:right" class="muted">Code: <b id="code"></b></div></div>
+<h2>Spielerliste</h2>
+<label for="newPlayer">Spieler hinzufügen (zum Testen)</label><div class="row"><input id="newPlayer" placeholder="Spielername"><button class="secondary" onclick="addPlayer()">Hinzufügen</button></div>
+<div id="players"></div>
+<button class="secondary" onclick="chooseHunters(false)">Jäger zufällig auswählen</button>
+<button class="secondary" onclick="chooseHunters(true)">Ersten Spieler als Jäger wählen</button>
+<div id="draw">Die Jagd wartet …</div>
+<button onclick="startGame()">Spiel starten</button>
+<div class="row"><div><p class="muted">Restzeit</p><h2 id="timer">--:--</h2></div><div><p class="muted">Vorsprung</p><h2 id="headTimer">--:--</h2></div></div>
+<button class="danger" onclick="caught()">ICH WURDE GEFANGEN</button>
+<button class="secondary" onclick="resetGame()">Neue Runde</button>
+</section>
+</main>
+<script>
+let people=[],hunters=[],gameInterval=null,remaining=0,headRemaining=0;
+function createGame(){const name=document.getElementById('host').value.trim()||'Spielleiter';people=[{name,role:'Gejagt'}];hunters=[];document.getElementById('setup').classList.add('hidden');document.getElementById('game').classList.remove('hidden');document.getElementById('code').textContent=Math.random().toString(36).slice(2,7).toUpperCase();render();document.getElementById('draw').textContent='Die Jagd wartet …';}
+function addPlayer(){let n=document.getElementById('newPlayer').value.trim();if(!n)return;people.push({name:n,role:'Gejagt'});document.getElementById('newPlayer').value='';render();}
+function render(){document.getElementById('players').innerHTML=people.map((p,i)=>`<div class="player"><span>${escapeHtml(p.name)}</span><span class="pill">${p.role}</span></div>`).join('');}
+function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function chooseHunters(manual){if(!people.length)return;let count=Math.min(Math.max(1,Number(document.getElementById('hunters').value)||1),people.length);let pool=[...people];hunters=[];if(manual){hunters=pool.slice(0,count)}else{while(hunters.length<count){let i=Math.floor(Math.random()*pool.length);hunters.push(pool.splice(i,1)[0]);}}people.forEach(p=>p.role=hunters.includes(p)?'Jäger':'Gejagt');render();document.getElementById('draw').textContent='Jäger: '+hunters.map(p=>p.name).join(', ');}
+function startGame(){if(!hunters.length)chooseHunters(false);remaining=(Number(document.getElementById('duration').value)||30)*60;headRemaining=(Number(document.getElementById('headstart').value)||0)*60;document.getElementById('status').textContent='Runde läuft';clearInterval(gameInterval);tick();gameInterval=setInterval(tick,1000);}
+function tick(){document.getElementById('timer').textContent=fmt(remaining);document.getElementById('headTimer').textContent=fmt(headRemaining);if(remaining<=0){clearInterval(gameInterval);document.getElementById('status').textContent='Zeit abgelaufen';return;}remaining--;if(headRemaining>0)headRemaining--;}
+function fmt(s){return String(Math.floor(Math.max(0,s)/60)).padStart(2,'0')+':'+String(Math.max(0,s)%60).padStart(2,'0');}
+function caught(){document.getElementById('status').textContent='Gefangennahme gemeldet';document.getElementById('draw').textContent='Ein Spieler hat sich als gefangen gemeldet.';}
+function resetGame(){clearInterval(gameInterval);people=[];hunters=[];document.getElementById('game').classList.add('hidden');document.getElementById('setup').classList.remove('hidden');}
+</script></body></html>
